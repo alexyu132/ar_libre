@@ -347,8 +347,13 @@ static int rx_thread(void *arg)
 	while (!kthread_should_stop()) {
 		u32 len;
 
-		wait_event_interruptible(s->rx_wait, READ_ONCE(s->rx_len) || kthread_should_stop() ||
-					 READ_ONCE(s->gone));
+		/* Not woken by ->gone: remove() sets it and then stops this thread,
+		 * and until that second step there is nothing to do but sleep. With
+		 * it in the condition the wait returned at once, over and over - at
+		 * FIFO 50, able to keep off its CPU the very worker that was about
+		 * to stop it. */
+		wait_event_interruptible(s->rx_wait, kthread_should_stop() ||
+					 (READ_ONCE(s->rx_len) && !READ_ONCE(s->gone)));
 		if (kthread_should_stop())
 			break;
 		len = READ_ONCE(s->rx_len);
